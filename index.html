@@ -144,7 +144,7 @@ button {
 /* =========================================================
    SOURCE
    ========================================================= */
-
+        
 .left-area {
     position: relative;
 }
@@ -2783,22 +2783,298 @@ balanceSlider.addEventListener(
    MATHEMATICS
    ========================================================= */
 
-function getEffectiveChance() {
+/* =========================================================
+   MATHEMATICS
+   ========================================================= */
 
-    const bonus =
-        getBalanceBonus();
+/*
+ * Основная формула RustGrade:
+ *
+ * chance = source.price / target.price * 100
+ *
+ * Примеры:
+ *
+ * 100 -> 200  = 50%
+ * 100 -> 400  = 25%
+ * 100 -> 500  = 20%
+ * 100 -> 1000 = 10%
+ * 100 -> 2000 = 5%
+ * 100 -> 10000 = 1%
+ */
+
+function calculateChanceFromItems() {
+
+    if (!sourceItem || !targetItem) {
+        return 0;
+    }
+
+    const sourcePrice =
+        Number(sourceItem.price);
+
+    const targetPrice =
+        Number(targetItem.price);
+
+    if (
+        sourcePrice <= 0 ||
+        targetPrice <= 0
+    ) {
+        return 0;
+    }
+
+    const chance =
+        (sourcePrice / targetPrice) * 100;
+
+    /*
+     * Шанс может быть от 0.01% до 95%.
+     *
+     * 95% — максимальный шанс,
+     * чтобы нельзя было получить 100% победу.
+     */
 
     return Math.min(
         95,
-        selectedChance + bonus
+        Math.max(
+            0.01,
+            chance
+        )
     );
 }
 
-function findTargetForChance() {
+
+/*
+ * Ищем предмет, который максимально близок
+ * к желаемому проценту.
+ *
+ * Например:
+ *
+ * source = 100
+ * desiredChance = 10
+ *
+ * idealTargetPrice =
+ * 100 / 0.10 = 1000
+ *
+ * Затем ищем скин, цена которого
+ * максимально близка к 1000.
+ */
+
+function findTargetForChance(
+    desiredChance = selectedChance
+) {
 
     if (!sourceItem) {
         return null;
     }
+
+    const chance =
+        Number(desiredChance);
+
+    if (
+        !Number.isFinite(chance) ||
+        chance <= 0
+    ) {
+        return null;
+    }
+
+    const idealTargetPrice =
+        sourceItem.price /
+        (chance / 100);
+
+    let bestItem = null;
+    let bestDistance = Infinity;
+
+    DEMO_ITEMS.forEach(item => {
+
+        /*
+         * Нельзя улучшать скин на самого себя.
+         */
+
+        if (
+            item.id === sourceItem.id
+        ) {
+            return;
+        }
+
+        /*
+         * Целевой предмет должен быть
+         * дороже исходного.
+         */
+
+        if (
+            item.price <= sourceItem.price
+        ) {
+            return;
+        }
+
+        const distance =
+            Math.abs(
+                item.price -
+                idealTargetPrice
+            );
+
+        if (
+            distance < bestDistance
+        ) {
+            bestDistance = distance;
+            bestItem = item;
+        }
+    });
+
+    return bestItem;
+}
+
+
+/*
+ * Эффективный шанс.
+ *
+ * ВАЖНО:
+ * Теперь выбранный процент НЕ увеличивается
+ * демо-балансом.
+ *
+ * Если выбран 10% и предметы стоят 100 и 1000,
+ * на колесе будет именно 10%.
+ */
+
+function getEffectiveChance() {
+
+    if (
+        sourceItem &&
+        targetItem
+    ) {
+        return calculateChanceFromItems();
+    }
+
+    return selectedChance;
+}
+
+
+/*
+ * Автоматический подбор целевого предмета.
+ */
+
+function autoSelectTarget() {
+
+    if (!sourceItem) {
+        targetItem = null;
+        renderTarget();
+        updateChance();
+        return;
+    }
+
+    const candidate =
+        findTargetForChance(
+            selectedChance
+        );
+
+    if (!candidate) {
+
+        targetItem = null;
+
+        renderTarget();
+        updateChance();
+
+        showToast(
+            "Для этого процента нет подходящего скина"
+        );
+
+        return;
+    }
+
+    targetItem =
+        candidate;
+
+    renderTarget();
+
+    updateChance();
+
+    highlightAutoTarget();
+}
+
+
+/*
+ * Обновление отображаемого процента.
+ */
+
+function updateChance() {
+
+    if (!sourceItem) {
+
+        percent.textContent =
+            "0.00 %";
+
+        chanceLabel.textContent =
+            "ВЫБЕРИТЕ ИСХОДНЫЙ ПРЕДМЕТ";
+
+        updateWheelSector(0);
+        updateUpgradeState();
+
+        return;
+    }
+
+    if (!targetItem) {
+
+        percent.textContent =
+            "0.00 %";
+
+        chanceLabel.textContent =
+            "ВЫБЕРИТЕ ЦЕЛЕВОЙ ПРЕДМЕТ";
+
+        updateWheelSector(0);
+        updateUpgradeState();
+
+        return;
+    }
+
+    /*
+     * Здесь используется ТОЛЬКО цена исходника
+     * и цена цели.
+     */
+
+    const chance =
+        calculateChanceFromItems();
+
+    percent.textContent =
+        chance.toFixed(2) + " %";
+
+    updateWheelSector(chance);
+
+    showChanceLabel(chance);
+
+    updateUpgradeState();
+}
+
+
+/*
+ * Текст под процентом.
+ */
+
+function showChanceLabel(chance) {
+
+    if (chance >= 50) {
+
+        chanceLabel.textContent =
+            "БЕЗОПАСНО";
+
+    }
+    else if (chance >= 25) {
+
+        chanceLabel.textContent =
+            "СРЕДНИЙ РИСК";
+
+    }
+    else if (chance >= 10) {
+
+        chanceLabel.textContent =
+            "ВЫСОКИЙ РИСК";
+
+    }
+    else {
+
+        chanceLabel.textContent =
+            "ОЧЕНЬ ВЫСОКИЙ РИСК";
+
+    }
+}
+
 
     /*
      * Main upgrade mathematics:
